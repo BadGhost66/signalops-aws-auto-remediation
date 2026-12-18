@@ -1,0 +1,15 @@
+{
+  "version": "0",
+  "id": "3306a133-1ad5-4cc7-a110-5434274ec5ac",
+  "detail-type": "CloudWatch Alarm State Change",
+  "source": "aws.cloudwatch",
+  "account": "123456789012",
+  "time": "2026-11-16T10:00:00Z",
+  "region": "eu-west-3",
+  "resources": ["arn:aws:cloudwatch:eu-west-3:123456789012:alarm:SignalOps-Demo-Errors"],
+  "detail": {
+    "alarmName": "SignalOps-Demo-Errors",
+    "state": {"value": "ALARM"},
+    "previousState": {"value": "OK"}
+  }
+}

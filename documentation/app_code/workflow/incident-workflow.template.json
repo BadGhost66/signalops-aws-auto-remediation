@@ -1,0 +1,121 @@
+{
+  "Comment": "SignalOps : diagnostic, remediation controlee, rapport et notification",
+  "StartAt": "Diagnose",
+  "States": {
+    "Diagnose": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "__DIAGNOSTIC_LAMBDA_ARN__",
+        "Payload.$": "$"
+      },
+      "ResultPath": "$.diagnosis",
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "States.Timeout"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed"}
+      ],
+      "Next": "Classify"
+    },
+    "Classify": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$.diagnosis.Payload.severity", "StringEquals": "MEDIUM", "Next": "AutoRemediate"},
+        {"Variable": "$.diagnosis.Payload.severity", "StringEquals": "CRITICAL", "Next": "MarkEscalated"}
+      ],
+      "Default": "MarkNoIssue"
+    },
+    "AutoRemediate": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "__REMEDIATE_LAMBDA_ARN__",
+        "Payload.$": "$"
+      },
+      "ResultPath": "$.remediation",
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "States.Timeout"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "MarkFailed"}
+      ],
+      "Next": "MarkRemediated"
+    },
+    "MarkRemediated": {
+      "Type": "Pass",
+      "Result": {"status": "REMEDIATED"},
+      "ResultPath": "$.decision",
+      "Next": "WriteReport"
+    },
+    "MarkEscalated": {
+      "Type": "Pass",
+      "Result": {"status": "ESCALATED"},
+      "ResultPath": "$.decision",
+      "Next": "WriteReport"
+    },
+    "MarkNoIssue": {
+      "Type": "Pass",
+      "Result": {"status": "ALREADY_HEALTHY"},
+      "ResultPath": "$.decision",
+      "Next": "WriteReport"
+    },
+    "MarkFailed": {
+      "Type": "Pass",
+      "Result": {"status": "FAILED"},
+      "ResultPath": "$.decision",
+      "Next": "WriteReport"
+    },
+    "WriteReport": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "__REPORT_LAMBDA_ARN__",
+        "Payload.$": "$"
+      },
+      "ResultPath": "$.reportResult",
+      "Retry": [
+        {"ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "States.Timeout"], "IntervalSeconds": 2, "MaxAttempts": 2, "BackoffRate": 2.0}
+      ],
+      "Catch": [
+        {"ErrorEquals": ["States.ALL"], "ResultPath": "$.reportError", "Next": "ReportFailedAlert"}
+      ],
+      "Next": "Notify"
+    },
+    "Notify": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "__SNS_TOPIC_ARN__",
+        "Subject": "SignalOps : rapport d'incident",
+        "Message.$": "$.reportResult.Payload.summary"
+      },
+      "End": true
+    },
+    "ReportFailedAlert": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "__SNS_TOPIC_ARN__",
+        "Subject": "SignalOps : erreur de rapport",
+        "Message.$": "States.Format('Rapport impossible pour incident {}. Consulter Step Functions.', $.incidentId)"
+      },
+      "Next": "WorkflowFailed"
+    },
+    "WorkflowFailed": {
+      "Type": "Fail",
+      "Error": "ReportWriteFailed",
+      "Cause": "Le rapport S3 ou DynamoDB n'a pas pu etre ecrit."
+    }
+  }
+}
